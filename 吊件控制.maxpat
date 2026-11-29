@@ -5840,7 +5840,7 @@
    {
     "box": {
      "maxclass": "comment",
-     "text": "勾起來就開始，每「間隔」秒一個新目標",
+     "text": "勾起來（出現 X）就開始，每「間隔」秒一個新目標",
      "numinlets": 1,
      "numoutlets": 0,
      "patching_rect": [
