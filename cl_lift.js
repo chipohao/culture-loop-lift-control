@@ -583,12 +583,30 @@ for (const name of NUMS) {
     if (["bandlo", "bandhi", "steplo", "stephi"].includes(name)) showRange();
   };
 }
-maxAPI.addHandlers(handlers);
-
-out("connected", 0); out("auto", 0); out("state", "未連線"); out("error", "無"); out("fault", "無");
-out("k", cfg.k);   // 存檔讀回的 k（沒有存檔就是預設 0.0393）先顯示在面板，ready 之後面板重送的就是這個值
-out("ip", ...cfg.ip.split(".").map(Number));   // IP 欄顯示 吊件設定.json 存的值
-showRange();
-if (saved.host) note(`讀到 吊件設定.json：連 ${cfg.host}:${cfg.port}，k = ${cfg.k}`);
-connect();
-out("ready", 1);   // patch 收到後把面板上的數字再送一次（node 還沒啟動時送的會被丟掉）
+// 同一台電腦只讓一份 cl_lift.js 連機台（v1.15 上機核對 12/6 加）：Max 啟動時會還原上次開著的吊件視窗，
+// 主控又照開館規則再開一個，兩份會搶控制板唯一的那條 TCP 連線、互相踢掉。先占本機 TCP 9161 當鎖，占不到的那份不連、不收指令、不更新面板。
+// 離線測試在同一個 node 裡載入好幾份，設環境變數 CL_LIFT_NOLOCK=1 跳過。
+const LOCK_PORT = 9161;
+function start() {
+  maxAPI.addHandlers(handlers);
+  out("connected", 0); out("auto", 0); out("state", "未連線"); out("error", "無"); out("fault", "無");
+  out("k", cfg.k);   // 存檔讀回的 k（沒有存檔就是預設 0.0393）先顯示在面板，ready 之後面板重送的就是這個值
+  out("ip", ...cfg.ip.split(".").map(Number));   // IP 欄顯示 吊件設定.json 存的值
+  showRange();
+  if (saved.host) note(`讀到 吊件設定.json：連 ${cfg.host}:${cfg.port}，k = ${cfg.k}`);
+  connect();
+  out("ready", 1);   // patch 收到後把面板上的數字再送一次（node 還沒啟動時送的會被丟掉）
+}
+if (process.env.CL_LIFT_NOLOCK) start();
+else {
+  const lock = net.createServer((c) => c.destroy());
+  lock.once("error", (e) => {
+    if (e.code === "EADDRINUSE") {
+      log("duplicate", `另一份吊件控制已在執行（本機 ${LOCK_PORT} 被占用），這一份不連機台`);
+      maxAPI.post("吊件控制：已經有另一個吊件控制視窗在執行，這個視窗不連機台、不收指令，請把多開的這一個關掉");
+    } else { log("lock-error", String(e.code || e)); start(); }   // 其他錯誤（例如不准開埠）照常啟動，不擋
+  });
+  lock.once("listening", start);
+  lock.listen(LOCK_PORT, "127.0.0.1");
+  lock.unref();
+}
