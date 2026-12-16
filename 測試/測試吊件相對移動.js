@@ -1,0 +1,95 @@
+// 相對移動（v1.27）的離線測試：假控制板照韌體 0.3.2 的規則（jog_mm 只在 READY 收、一次最多 500 mm、未回零不設限、重開後位置歸 0、diag 回 uptime_s）
+// 跑法（在 主控/ 底下）：node 工具/測試吊件相對移動.js，最後一行「全部通過」才算過
+process.env.CL_LIFT_NOLOCK = "1"; process.env.CL_LIFT_POLL_MS = "100";
+const fs = require("fs"), path = require("path"), os = require("os"), net = require("net"), Module = require("module");
+const MAIN = process.argv[2] || path.join(__dirname, "..");   // cl_lift.js 所在的資料夾
+let fail = 0; const ok = (c, m) => { console.log((c ? "  ✓ " : "  ✗ ") + m); if (!c) fail++; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const waitFor = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await sleep(50); } return !!fn(); };
+const B = { pos: 0, target: 0, frames: 100, cmds: [], socks: new Set(), homed: false, boots: 0, bootAt: Date.now() - 9000e3, step: 25, invert: false, stops: 0 };
+const reboot = () => { B.boots++; B.bootAt = Date.now() - (8000 - 500 * B.boots) * 1000; B.pos = 0; B.target = 0; B.frames = 5; };
+const onLine = (c, l) => { const o = JSON.parse(l); B.frames++;
+  let err = null; const moving0 = B.pos !== B.target;
+  if (o.cmd === "diag") { c.write(JSON.stringify({ ok: true, fw: "0.3.2", uptime_s: Math.round((Date.now() - B.bootAt) / 1000), reset: "External System", state: moving0 ? "MOVING" : "READY" }) + "\r\n"); return; }
+  if (o.cmd === "goto") { B.cmds.push(o); B.target = Math.max(5, o.depth_mm); }
+  else if (o.cmd === "jog_mm") { B.cmds.push(o); if (moving0) err = "busy"; else if (!(o.rpm >= 1 && o.rpm <= 400)) err = "bad rpm"; else B.target = B.pos + (B.invert ? -1 : 1) * Math.max(-500, Math.min(500, o.mm)); }
+  else if (o.cmd === "stop") { B.stops++; B.target = B.pos; }
+  const d = B.target - B.pos; B.pos = Math.round((B.pos + Math.sign(d) * Math.min(Math.abs(d), B.step)) * 10) / 10;
+  const moving = B.pos !== B.target;
+  const r = { ok: !err, proto: 2, fw: "0.3.2", state: moving ? "MOVING" : "READY", pos_mm: B.pos, target_mm: B.target, moving, mode: "install", homed: B.homed, travel_max_mm: 1750, hb: true, comm: { tx_frames: B.frames } };
+  if (err) r.error = err;
+  c.write(JSON.stringify(r) + "\r\n"); };
+let srv;
+const listen = () => new Promise((res) => { srv = net.createServer((c) => { B.socks.add(c); c.setEncoding("utf8"); let buf = "";
+  c.on("data", (d) => { buf += d; let i; while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l.trim()) onLine(c, l); } });
+  c.on("close", () => B.socks.delete(c)); c.on("error", () => {}); }); srv.listen(5058, "127.0.0.1", res); });
+const drop = () => { for (const c of B.socks) c.destroy(); };
+const down = () => new Promise((res) => { drop(); srv.close(res); });
+(async () => {
+  await listen();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cl_lift_rel_"));
+  fs.copyFileSync(path.join(MAIN, "cl_lift.js"), path.join(dir, "cl_lift.js"));
+  fs.writeFileSync(path.join(dir, "吊件設定.json"), JSON.stringify({ host: "127.0.0.1", port: 5058, ip: "127.0.0.1", k: 0.0393, safelo: 600, safehi: 1700, auto: 0 }));
+  const api = { outs: [], handlers: {} };
+  api.outlet = (...a) => { api.outs.push([Date.now(), ...a]); return Promise.resolve(); }; api.post = () => {}; api.addHandlers = (h) => Object.assign(api.handlers, h);
+  const orig = Module._load; Module._load = function (r, ...x) { return r === "max-api" ? api : orig.call(this, r, ...x); };
+  require(path.join(dir, "cl_lift.js")); Module._load = orig;
+  const H = api.handlers, last = (n) => { const o = api.outs.filter((x) => x[1] === n).pop(); return o ? o.slice(2).join(" ") : ""; };
+  const posfile = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, "紀錄", "吊件位置.json"), "utf8")); } catch (e) { return null; } };
+  const P = () => Number(last("pos")), jogs = () => B.cmds.filter((c) => c.cmd === "jog_mm"), gotos = () => B.cmds.filter((c) => c.cmd === "goto");
+  const idle = (mm, ms) => waitFor(() => last("state") === "READY" && Math.abs(P() - mm) <= 2 && B.pos === B.target, ms);
+  const reconnect = async () => { await waitFor(() => last("connected") === "0", 3000); await waitFor(() => last("connected") === "1" && last("state") !== "未連線", 8000); await sleep(600); };
+  ok(await waitFor(() => last("state") === "READY" && last("mode") === "install", 4000), "連上：READY、install");
+  await sleep(500);
+  console.log("== 1 還沒確認位置：不送移動");
+  H.goto(1000); await sleep(1200); ok(B.cmds.length === 0, "沒確認前按前往：什麼都沒送");
+  H.stop(); await sleep(200); B.stops = 0;
+  console.log("== 2 控制板回報 0、實際在 1700：確認後用相對移動往上走");
+  H.trustpos(1700); await sleep(300);
+  ok(last("postrust") === "1" && posfile().off === 1700 && posfile().pos === 1700 && typeof posfile().boot === "number", "trustpos 1700 收了：" + JSON.stringify(posfile()));
+  H.goto(1000, 200); ok(await idle(1000, 15000), `到 1000（控制板 ${B.pos}）`);
+  ok(gotos().length === 0 && jogs().length === 2 && jogs()[0].mm === -500 && jogs()[1].mm === -200 && jogs()[0].rpm === 200, "只送 jog_mm，分兩段 -500、-200：" + JSON.stringify(jogs()));
+  ok(B.pos === -700, "控制板座標是負的 " + B.pos); await sleep(1300);
+  ok(posfile().pos === 1000 && posfile().b === -700 && posfile().moving === false, "存檔 " + JSON.stringify(posfile()));
+  console.log("== 3 上下限由 Max 夾住（安全範圍 600 到 1700）");
+  H.goto(100, 200); ok(await idle(600, 15000), "要去 100：停在 600");
+  await sleep(2100); H.goto(2500, 300); ok(await idle(1700, 25000), "要去 2500：停在 1700"); 
+  ok(jogs().every((j) => Math.abs(j.mm) <= 500 && j.rpm <= 400), "每段不超過 500 mm、rpm 不超過 400");
+  console.log("== 4 短暫斷線、控制板沒重開：照舊");
+  drop(); await reconnect(); ok(last("postrust") === "1" && Math.abs(P() - 1700) <= 1, "重新連上，位置 " + P());
+  console.log("== 5 停著時控制板斷電重開：用存檔接續");
+  await sleep(2100); H.goto(1200, 300); await idle(1200, 15000); await sleep(1300);
+  let n = jogs().length; reboot(); drop(); await reconnect();
+  ok(last("postrust") === "1" && Math.abs(P() - 1200) <= 1 && B.pos === 0, `重開後控制板 0，Max 當作 ${P()} mm。` + last("note"));
+  H.goto(900, 300); ok(await idle(900, 12000) && B.pos === -300 && jogs().length === n + 1, "接著走到 900（控制板 -300）");
+  console.log("== 6 走到一半、整個斷電（很快又連上）：用斷電前最後的位置");
+  await sleep(2100); B.step = 4; H.goto(1500, 50); await waitFor(() => P() > 1000 && P() < 1100, 8000);
+  const at6 = P(); reboot(); drop(); await reconnect(); B.step = 25;
+  ok(last("postrust") === "1" && P() >= at6 - 45 && P() <= at6 + 40, `斷電前 ${at6}，接續當作 ${P()}。` + last("note"));
+  console.log("== 7 走到一半控制板當掉、Mac mini 一直開著，之後才斷電重開：當作那一段走完");
+  await sleep(2100); await H.trustpos(P()); B.step = 4; H.goto(P() + 60, 300); const tgt7 = Math.round(P() + 60);
+  await waitFor(() => posfile().moving === true, 3000); await sleep(300);
+  await down(); await sleep(13000); reboot(); await listen(); await reconnect(); B.step = 25;
+  ok(last("postrust") === "1" && Math.abs(P() - tgt7) <= 2, `目標 ${tgt7}，接續當作 ${P()}。` + last("note"));
+  console.log("== 8 半路被現場按停：不接下一段");
+  await sleep(2100); H.trustpos(1700); await sleep(300); n = jogs().length; B.step = 10;
+  H.goto(700, 300); await waitFor(() => P() < 1500 && P() > 1300, 8000); B.target = B.pos; await sleep(3000);
+  ok(jogs().length === n + 1 && B.pos === B.target, `停在 ${P()}，沒有再送（jog ${jogs().length - n} 次）`); B.step = 25;
+  console.log("== 9 方向相反：送停止、取消確認");
+  await sleep(1000); B.stops = 0; B.invert = true; H.goto(P() - 300, 300); await sleep(4000);
+  ok(B.stops >= 1 && last("postrust") === "0", "送了停止、確認取消。" + last("note")); B.invert = false;
+  n = jogs().length; H.goto(1000, 300); await sleep(1500); ok(jogs().length === n, "取消後不再送");
+  console.log("== 10 正在走時換目標：先停再送");
+  H.stop(); await sleep(300); H.trustpos(1700); await sleep(300); B.step = 5; B.stops = 0; n = jogs().length;
+  H.goto(1300, 300); await waitFor(() => P() < 1650, 5000); await sleep(1500); H.goto(1600, 300);
+  ok(await idle(1600, 20000) && B.stops >= 1, `到 1600，中間送了停止 ${B.stops} 次，jog ${jogs().length - n} 次`); B.step = 25;
+  console.log("== 11 閉館：分段降到最低點再確認停止");
+  await sleep(2100); H.goto(650, 300); await idle(650, 20000); await sleep(2100);
+  H.hours(0); ok(await idle(1700, 30000), "降到 1700"); await sleep(3000);
+  ok(/已降到安全範圍最低點/.test(last("note")), last("note")); H.hours(1); await sleep(500);
+  console.log("== 12 控制板說回零過（homed true）：它的位置就是實際深度");
+  reboot(); B.homed = true; B.pos = B.target = 800; drop(); await reconnect();
+  ok(last("postrust") === "1" && Math.abs(P() - 800) <= 1 && posfile().off === 0, "位置 " + P() + "，off " + posfile().off);
+  ok(gotos().length === 0, "全程沒有送過 goto");
+  console.log(fail ? `有 ${fail} 項沒過` : "全部通過"); process.exit(fail ? 1 : 0);
+})();
