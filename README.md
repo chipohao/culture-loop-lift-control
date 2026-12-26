@@ -2,6 +2,8 @@
 
 **Lythologies · Gwangju Media Art Platform (G.MAP), South Korea · December 2026**
 
+[Sound and Jetson · 聲音與影像分析](https://github.com/chipohao/culture-loop) · [Offline simulator](#explore-the-lift-offline) · [MIT license](LICENSE)
+
 <p>
   <img src="docs/images/gallery.webp" width="62.4%" alt="Culture Loop suspended above a pool of light in the gallery at G.MAP">
   <img src="docs/images/structure.webp" width="35.1%" alt="Low-angle view of the suspension point, curved translucent layers and internal supports">
@@ -107,6 +109,12 @@ Max 將位置與移動狀態存檔，重連後依控制板的開機時間判斷�
 - [先讀我.md](./先讀我.md) — Chinese setup guide for the **6 December v2 package**, sound controller v1.15 and firmware 0.3.1. Its automatic homing and absolute `goto` instructions apply to the earlier setup. The 29 November v1.12 package had compatibility issues with firmware 0.3.1.
 
 舊版中文手冊記錄 12 月 6 日的測試方式。該版會先回零，再依絕對深度移動。12 月 16 日的展場版則以相對位移控制吊件。
+
+## License · 授權
+
+The [MIT license](LICENSE) covers the original control software, simulator and technical documentation. Photographs, artwork and third-party components remain with their respective rights holders. The public [sound patch](https://github.com/chipohao/culture-loop/tree/main/sound) is isolated from motor commands. Use the simulator for offline study.
+
+本庫自製的吊件控制程式、模擬器與技術文件採 MIT 授權。作品、照片及第三方元件的權利由原權利人保留。公開版聲音程式已停用實體吊件連動，可另開模擬器查看升降過程。
 
 ---
 
