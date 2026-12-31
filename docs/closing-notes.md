@@ -12,8 +12,12 @@ The exhibition closed on 30 December 2026. This note records what each version c
 | --- | --- | --- |
 | [Browser viewer](../吊件模擬/模擬機台網頁.py) | 0.3.1 model | Visualizes absolute depth targets · 絕對深度示意 |
 | [Node.js test](../測試/測試吊件相對移動.js) | 0.3.2 model | Exercises relative motion and reconnect logic · 相對位移與重連模擬 |
-| [Max host](../cl_lift.js) | v1.27 | Tracks the depth estimate and sends relative moves · 估算吊件深度，送出相對位移 |
+| [Published Max script](../cl_lift.js) | v1.27 | Tracks the depth estimate and sends relative moves · 估算吊件深度，送出相對位移 |
 | Motor board at closing | 0.3.4, protocol 2 | Installed on 18 December. Homing was disabled · 12 月 18 日更新，回零停用 |
+
+The closing report describes v1.27 and proposes a position recovery change under the name v1.28. The file archived from the exhibition computer on 31 December already carried that label. Its changes only affect polling and reconnection timing. It does not implement the proposed position correction. The archive cannot establish which revision was loaded during the incident.
+
+閉展報告以 v1.27 說明位置估算，將建議的位置修正稱為 v1.28。12 月 31 日從展場電腦保存的程式已標為 v1.28，與公開版相比只調整了查詢與重連間隔，仍缺報告建議的位置修正。僅憑事後備份，無法確認事故當時載入的版本。
 
 ## What a restart can hide · 重啟後的位置差異
 
