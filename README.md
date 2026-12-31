@@ -2,7 +2,7 @@
 
 **Lythologies · Gwangju Media Art Platform (G.MAP), South Korea · December 2026**
 
-[Sound and Jetson · 聲音與影像分析](https://github.com/chipohao/culture-loop) · [Offline simulator](#explore-the-lift-offline) · [MIT license](LICENSE)
+[Closing notes · 閉展版本與重展注意事項](docs/closing-notes.md) · [Sound and Jetson · 聲音與影像分析](https://github.com/chipohao/culture-loop) · [Offline simulator](#explore-the-lift-offline) · [MIT license](LICENSE)
 
 <p>
   <img src="docs/images/gallery.webp" width="62.4%" alt="Culture Loop suspended above a pool of light in the gallery at G.MAP">
@@ -40,7 +40,7 @@ The Node.js test uses a separate mock controller to check relative movement, con
 node 測試/測試吊件相對移動.js
 ```
 
-解壓縮後保留資料夾結構，在專案根目錄執行指令。Python 網頁模擬器依韌體 0.3.1 顯示絕對深度。光州展場使用韌體 0.3.2，請用 Node.js 離線測試分段移動與斷線重連。測試成功時，最後一行會顯示「全部通過」。
+解壓縮後保留資料夾結構，在專案根目錄執行指令。Python 網頁模擬器依韌體 0.3.1 顯示絕對深度。Node.js 測試以 0.3.2 的行為模擬分段移動與斷線重連，閉展時實機使用 0.3.4。測試成功時，最後一行會顯示「全部通過」。
 
 ### Reading the simulator
 
@@ -60,7 +60,7 @@ The solid outline shows the simulated position. The dashed outline marks the tar
 
 ## Exhibition controller · v1.27
 
-**16 December 2026 · Firmware 0.3.2 · Protocol 2**
+**Max v1.27 · Protocol 2 · Firmware 0.3.2 on 16 December, upgraded to 0.3.4 on 18 December 2026**
 
 At G.MAP the controller ran in `install` mode without homing. In this configuration the board did not enforce travel limits. [The Max control script](./cl_lift.js) tracked depth and restricted exhibition targets to **600–1,700 mm**. The exhibition patch used relative moves in place of `goto` and disabled `home` and `reset`. A fresh checkout has different depth limits.
 
@@ -101,6 +101,10 @@ Max 將位置與移動狀態存檔，重連後依控制板的開機時間判斷�
 - **16 Dec, 10:12 KST** — The controller stopped responding 51 minutes after startup. HTTP checks had run alongside the TCP client, which reconnected three times in four minutes. The team then discontinued HTTP polling and kept a single TCP connection. The cause of the outages remains undetermined.
 
 12 月 13 日與 16 日，控制板兩度失聯。第二次失聯後，團隊停用額外的 HTTP 查詢，改由 Max 透過同一條 TCP 連線讀取狀態。紀錄未能確定失聯原因。
+
+- **30 Dec** — A controller restart during motion exposed a gap between the host estimate and possible physical travel. The final depth was not measured. [Closing notes and test coverage](docs/closing-notes.md).
+
+12 月 30 日移動途中控制板重啟，電腦推估的位置可能與實際深度不同，閉展時未實測。詳見[閉展紀錄與測試範圍](docs/closing-notes.md)。
 
 ## Files and earlier versions
 
